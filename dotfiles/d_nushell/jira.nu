@@ -60,6 +60,151 @@ def jira-rest-search [jql: string, fields: string, --expand: string = ""] {
     $issues
 }
 
+# Project codes for Jira epics, the second part of a Jira task's Taskwarrior project (FUL.WME), keyed by epic. An epic
+# gets its initials here the first time it is needed and keeps that code, so a code edited by hand wins and renaming
+# the epic changes nothing. The file stays on this machine: dotr and git leave it out of the dots backup.
+const EPIC_CODES_FILE = ($nu.default-config-dir | path join "epic-codes.toml")
+const EPIC_CODES_HEADER = "# Taskwarrior project codes for Jira epics (FUL-3554 = \"WME\" files its tickets under FUL.WME).
+# New epics get their initials; edit a code to change it. Not backed up.
+"
+
+# The first letter or digit of each word in `name`, upper-cased, words split on spaces and hyphens:
+# "AI Wingman Chat Improvements" -> AWCI, "Wing-Man Improvement" -> WMI.
+def epic-initials [name: string] {
+    $name
+    | split row -r '[\s-]+'
+    | each {|w| $w | str replace -r '^[^A-Za-z0-9]+' '' | str substring 0..0 | str uppercase }
+    | str join
+}
+
+# The project code for epic `key` named `name`: the one in EPIC_CODES_FILE, or its initials, saved there for next time.
+# Creates the file when it is missing.
+def epic-code [key: string, name: string] {
+    if not ($EPIC_CODES_FILE | path exists) { $EPIC_CODES_HEADER | save $EPIC_CODES_FILE }
+    let codes = open --raw $EPIC_CODES_FILE | from toml
+    let known = $codes | get -o $key
+    if $known != null { return $known }
+    let code = (epic-initials $name)
+    $"($EPIC_CODES_HEADER)($codes | insert $key $code | to toml)" | save -f $EPIC_CODES_FILE
+    $code
+}
+
+# The epic a Jira issue sits under, as {key, name}, or null: its parent when that is an Epic, otherwise its parent's
+# epic (a sub-task's story's). `issue` is a REST search result that includes the parent field.
+def jira-issue-epic [issue: record] {
+    let parent = $issue.fields?.parent?
+    if $parent == null { return null }
+    if $parent.fields.issuetype.name == "Epic" { return {key: $parent.key, name: $parent.fields.summary} }
+    let up = jira-rest-search $"key = ($parent.key)" "parent" | get -o 0
+    if $up == null { null } else { jira-issue-epic $up }
+}
+
+# The Taskwarrior project for a Jira issue: its key's prefix (FUL), plus `.<code>` of its epic (epic-code) when it has
+# one, as in FUL.WME. `issue` is a REST search result that includes the parent field.
+def jira-tw-project [issue: record] {
+    let prefix = $issue.key | split row "-" | first
+    let epic = (jira-issue-epic $issue)
+    if $epic == null { $prefix } else { $"($prefix).(epic-code $epic.key $epic.name)" }
+}
+
+# Folders my fulflld clones are in; for a repository cloned in more than one, the first folder's clone is used.
+const FULFLLD_REPO_ROOTS = ["~/Repos/Fulflld/fulflld-bunker" "~/Repos/Fulflld"]
+
+# My fulflld clones as [{name, path}], name being the GitHub repository: each git repository directly in a
+# FULFLLD_REPO_ROOTS folder (a folder of another repository is skipped) whose origin is in the fulflld organisation,
+# one clone per repository.
+def fulflld-repos [] {
+    $FULFLLD_REPO_ROOTS
+    | each {|root| ls ($root | path expand) | where type == dir | get name }
+    | flatten
+    | par-each --keep-order {|d|
+        let top = ^git -C $d rev-parse --show-toplevel | complete
+        if $top.exit_code != 0 or ($top.stdout | str trim) != $d { return null }
+        let url = ^git -C $d remote get-url origin | complete | get stdout | str trim
+        let found = $url | parse -r 'github\.com[:/]fulflld/(?<name>[^/]+?)(?:\.git)?$'
+        if ($found | is-empty) { null } else { {name: $found.0.name, path: $d} }
+    }
+    | compact
+    | uniq-by name
+    | sort-by name
+}
+
+# Which repositories (fulflld-repos names) each ticket's code changes go in, kept per ticket so a list edited by hand
+# wins. The file stays on this machine: dotr and git leave it out of the dots backup.
+const TICKET_REPOS_FILE = ($nu.default-config-dir | path join "ticket-repos.toml")
+const TICKET_REPOS_HEADER = "# The fulflld repositories each Jira ticket's work goes in (FUL-1 = [\"web-api\", \"web-app\"]), as `fulbot today`
+# starts its agents in. Filled by Claude the first time a ticket needs it; edit a list to change it. Not backed up.
+"
+
+# The repositories each of `tickets` is worked in, as {KEY: [names]}: from TICKET_REPOS_FILE, and for tickets not there
+# from one Claude call (work setup) over their text and the start of each repository's README, saved there for next
+# time. A ticket the answer misses gets [] and a warning on stderr.
+def ticket-repos [tickets: list<string>] {
+    if not ($TICKET_REPOS_FILE | path exists) { $TICKET_REPOS_HEADER | save $TICKET_REPOS_FILE }
+    mut known = (open --raw $TICKET_REPOS_FILE | from toml)
+    let todo = $tickets | where {|t| ($known | get -o $t) == null }
+    if ($todo | is-not-empty) {
+        let repos = (fulflld-repos)
+        let about = $repos | each {|r|
+            let readme = $r.path | path join "README.md"
+            let head = if ($readme | path exists) { open --raw $readme | lines | first 15 | str join "\n" } else { "(no README)" }
+            $"=== ($r.name) ===\n($head)"
+        } | str join "\n\n"
+        let ticket_text = (
+            $todo | par-each --keep-order --threads 4 {|t| $"=== ($t) ===\n(^jira issue view $t --plain --comments 3 | ansi strip)" }
+            | str join "\n\n"
+        )
+        let schema = {
+            type: object
+            properties: {
+                tickets: {
+                    type: array
+                    items: {
+                        type: object
+                        properties: {
+                            ticket: {type: string, enum: $todo}
+                            repos: {type: array, minItems: 1, items: {type: string, enum: ($repos | get name)}}
+                        }
+                        required: [ticket repos]
+                    }
+                }
+            }
+            required: [tickets]
+        }
+        let got = (
+            $"Repositories:\n\n($about)\n\nTickets:\n\n($ticket_text)"
+            | ai ask "For each ticket, name the repositories its code changes go in, from the list. Most tickets need one; name more only when the change clearly spans them, such as an API and the app that calls it." --setup fulflld --schema $schema
+            | get tickets
+        )
+        for g in $got { $known = ($known | upsert $g.ticket ($g.repos | uniq)) }
+        $"($TICKET_REPOS_HEADER)($known | to toml)" | save -f $TICKET_REPOS_FILE
+    }
+    let known = $known
+    $tickets | reduce --fold {} {|t, acc|
+        let repos = $known | get -o $t
+        if $repos == null { print -e $"[WARN] No repository for ($t); edit ($TICKET_REPOS_FILE) to give it one." }
+        $acc | insert $t ($repos | default [])
+    }
+}
+
+# Moves the open tasks for Jira issue `key` to the project jira-tw-project gives it, e.g. after it joined an epic.
+def jira-tw-set-project [key: string] {
+    let issue = jira-rest-search $"key = ($key)" "parent" | get -o 0
+    if $issue == null { error make {msg: $"($key) not found in Jira."} }
+    let project = (jira-tw-project $issue)
+    let tw = [rc.hooks=off rc.verbose=nothing rc.confirmation=no rc.bulk=0]
+    let tasks = (
+        ^meghnaad export -f json -F uuid,project rc.hooks=off rc.verbose=nothing $"jira:($key)" status:pending
+        | from json
+        | where project? != $project
+    )
+    for t in $tasks {
+        ^meghnaad ...$tw $t.uuid modify $"project:($project)" o> /dev/null
+        print $"Task for ($key): project ($t.project? | default 'none') -> ($project)"
+    }
+    if ($tasks | is-not-empty) { ^meghnaad sync o> /dev/null }
+}
+
 # Workflow order, used to tell forward moves from backward ones.
 # Statuses not listed here are treated as forward moves and sorted last.
 const JIRA_STATUS_ORDER = ["to do", "in progress", "code review", "product review", "done"]
@@ -177,6 +322,10 @@ def jira-story-points [ticket: string] {
 # Story point sizes by the most working days each holds (a week is 5), as in the jira-story-points skill's table:
 # 1 is up to 1 day, 2 is 1-2 days, 3 is 2-5 days, 5 is 1-2 weeks. Keep the two in step.
 const STORY_POINT_SIZES = [[points, max_days]; [1, 1] [2, 2] [3, 5] [5, 10]]
+
+# Working days a ticket of each size is planned at by `fulbot today`: a point inside each STORY_POINT_SIZES range.
+# Keep the two in step.
+const DAYS_PER_POINT = {"1": 1, "2": 2, "3": 4, "5": 8}
 
 # Sizes work of `days` working days: adds `offset` percent of headroom, then takes the smallest size the padded work
 # fits. Past the largest size it says 5 with split true, since the ticket should be split.
@@ -434,17 +583,19 @@ def fulbot-session-prompt [tickets: list<string>, message?: string] {
 # --message: extra instructions for Claude, passed on verbatim (e.g. "Use the brief in ~/work/brief.md").
 # --codebase: run from the repo the tickets target; Claude reads the code they touch.
 # --offset: headroom in percent added to the raw days before sizing (default 20).
+# --session-id: the Claude session's id (a UUID), so its transcript can be found afterwards.
 # Usage: fulbot enrich FUL-1 FUL-2,FUL-3 [--epic FUL-100] [-m "See ~/work/brief.md"] [--codebase] [--offset 20]
 def 'fulbot enrich' [
     --epic(-E): string
     --message(-m): string
     --offset(-o): number = 20
     --codebase(-c)
+    --session-id: string
     ...tickets: string
 ] {
     let tickets = (fulbot-tickets $tickets $in --epic $epic)
     let settings = $"offset=($offset), codebase=(if $codebase { 'yes' } else { 'no' })"
-    ai session $"/jira-enrich Settings: ($settings)\n\n(fulbot-session-prompt $tickets $message)" --setup fulflld
+    ai session $"/jira-enrich Settings: ($settings)\n\n(fulbot-session-prompt $tickets $message)" --setup fulflld --session-id $session_id
 }
 
 # Breaks tickets into child tickets in an interactive Claude session (work setup), for a process that wants work
@@ -471,6 +622,85 @@ def 'fulbot ticktify' [
     let tickets = (fulbot-tickets $tickets $in --epic $epic)
     let settings = $"offset=($offset), min-days=($min_days), codebase=(if $codebase { 'yes' } else { 'no' })"
     ai session $"/jira-ticktify Settings: ($settings)\n\n(fulbot-session-prompt $tickets $message)" --setup fulflld
+}
+
+# The public holidays `working-days` skips: the Bangladesh list taskrc includes.
+const BD_HOLIDAYS_FILE = "~/.config/task/holidays/nager-BD.rc"
+
+# The working days from `from` through `to`, both included, as dates: Monday to Friday, minus BD_HOLIDAYS_FILE's days.
+def working-days [from: datetime, to: datetime] {
+    let holidays = (
+        open --raw ($BD_HOLIDAYS_FILE | path expand)
+        | lines
+        | parse -r '^holiday\..+\.date=(?<day>\d{8})$'
+        | get day
+    )
+    let start = $from | format date "%Y-%m-%d" | into datetime
+    let end = $to | format date "%Y-%m-%d" | into datetime
+    if $end < $start { return [] }
+    seq 0 (($end - $start) / 1day | math floor)
+    | each {|i| $start + ($i * 1day) }
+    | where {|d| ($d | format date "%u" | into int) <= 5 and ($d | format date "%Y%m%d") not-in $holidays }
+}
+
+# The active sprint: {id, name, start, end}, the dates in local time.
+def jira-sprint-window [] {
+    let id = (jira sprint current)
+    let auth = $"((jira me)):($env.JIRA_API_TOKEN)"
+    let sprint = ^curl -s -u $auth $"($env.JIRA_HOST)/rest/agile/1.0/sprint/($id)" | from json
+    if ($sprint | get -o endDate) == null {
+        error make {msg: $"Jira returned no dates for sprint ($id): ($sprint | to json -r)"}
+    }
+    {
+        id: $id
+        name: $sprint.name
+        start: ($sprint.startDate | into datetime | date to-timezone local)
+        end: ($sprint.endDate | into datetime | date to-timezone local)
+    }
+}
+
+# The application type Jira's development panel files the GitHub PRs under: the key of
+# summary.pullrequest.byInstanceType in /rest/dev-status/latest/issue/summary.
+const JIRA_GITHUB_APP = "oAuth-com.github.integration.production"
+
+# The full links of the PRs Jira's development panel shows for an issue (by its numeric id, not its key), in any state.
+def jira-linked-prs [issue_id: string] {
+    let auth = $"((jira me)):($env.JIRA_API_TOKEN)"
+    let resp = (
+        ^curl -s -u $auth $"($env.JIRA_HOST)/rest/dev-status/latest/issue/detail?issueId=($issue_id)&applicationType=($JIRA_GITHUB_APP)&dataType=pullrequest"
+        | from json
+    )
+    if ($resp | get -o detail) == null {
+        error make {msg: $"Jira returned no PR details for issue ($issue_id): ($resp | to json -r)"}
+    }
+    $resp.detail | each {|d| $d.pullRequests | get -o url } | flatten | uniq
+}
+
+# My tickets in the active sprint that are not done, in rank order, as {key, summary, status, points, described, prs,
+# issue}: prs the full links of the PRs Jira links to it (jira-linked-prs), issue the REST search result.
+def my-sprint-tickets [] {
+    jira-rest-search "sprint in openSprints() AND assignee = currentUser() AND statusCategory != Done AND issuetype != Epic ORDER BY Rank" "summary,status,description,parent,customfield_10035"
+    | par-each --keep-order --threads 4 {|i|
+        {
+            key: $i.key
+            summary: $i.fields.summary
+            status: $i.fields.status.name
+            points: (if $i.fields.customfield_10035? == null { null } else { $i.fields.customfield_10035 | into int })
+            described: ($i.fields.description? | default "" | str trim | is-not-empty)
+            prs: (jira-linked-prs $i.id)
+            issue: $i
+        }
+    }
+}
+
+# Asks a yes/no question on stderr; true for y or yes. With `yes`, true without asking. No terminal counts as no.
+def fulbot-confirm [question: string, yes: bool] {
+    if $yes { return true }
+    let answer = (try { input $"($question) [y/N] " } catch {
+        print -e "[WARN] No terminal to ask on; pass --yes to go ahead without asking."
+        "n"
+    })
+    ($answer | str lowercase) in [y yes]
 }
 
 def 'jira sprint current' [] {
@@ -601,6 +831,7 @@ def 'jira issues branch epic' [] {
         )
         jira epic add $selected_epic.KEY $ticket
         print $"Added ticket ($ticket) to epic ($selected_epic.KEY)"
+        jira-tw-set-project $ticket
     } else {
         print "Current branch is not a FUL- branch, cannot determine Jira ticket."
     }

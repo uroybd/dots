@@ -74,12 +74,14 @@ def 'ai ask' [
 # work that needs a conversation, such as approving changes before they are made.
 #   --setup     which Claude setup (AI_SETUPS) to run under
 #   --system    instructions appended to Claude's system prompt
+#   --session-id   the session's id (a UUID), so its transcript can be found afterwards
 #   --model, --effort   passed on to claude
 # Usage: ai session "Review FUL-1 with me" --setup fulflld --system "You review Jira tickets."
 def 'ai session' [
     prompt: string
     --setup(-s): string = "personal"
     --system: string
+    --session-id: string
     --model: string
     --effort: string
 ] {
@@ -87,6 +89,7 @@ def 'ai session' [
     let args = (
         [$prompt]
         | append (if $system == null { [] } else { [--append-system-prompt $system] })
+        | append (if $session_id == null { [] } else { [--session-id $session_id] })
         | append (if $model == null { [] } else { [--model $model] })
         | append (if $effort == null { [] } else { [--effort $effort] })
     )

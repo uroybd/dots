@@ -5,3 +5,7 @@
 
 # Nushell sqlite history, pulled in by dotr update
 dotfiles/d_nushell/history.sqlite3*
+
+# Caches kept on each machine: epic project codes and ticket repositories (EPIC_CODES_FILE, TICKET_REPOS_FILE in jira.nu)
+dotfiles/d_nushell/epic-codes.toml
+dotfiles/d_nushell/ticket-repos.toml

@@ -110,6 +110,8 @@ pre_actions = [
 ignore = [
     "history.txt",
     "history.sqlite3*",
+    "epic-codes.toml",
+    "ticket-repos.toml",
 ]
 
 [packages.d_nushell.targets]
