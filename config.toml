@@ -191,6 +191,11 @@ src = "dotfiles/d_claude/skills/fulflld/go-code-smell"
 dest = "~/.claude-fulflld/skills/go-code-smell"
 dependencies = []
 
+[packages.d_claude_fulflld_confluence_docs]
+src = "dotfiles/d_claude/skills/fulflld/confluence-docs"
+dest = "~/.claude-fulflld/skills/confluence-docs"
+dependencies = []
+
 [profiles.claude]
 dependencies = [
     "f_claude_shared_md",
@@ -201,6 +206,7 @@ dependencies = [
     "d_claude_fulflld_jira_enrich",
     "d_claude_fulflld_jira_ticktify",
     "d_claude_fulflld_go_code_smell",
+    "d_claude_fulflld_confluence_docs",
 ]
 platform = "mac"
 

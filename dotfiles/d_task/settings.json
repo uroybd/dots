@@ -38,7 +38,23 @@
           "todo"
         ],
         "match": "(^|[^(\\w/])(https?://github\\.com/[\\w.-]+/([\\w.-]+)/pull/(\\d+)(?:[/?#][\\w#/?=&%.-]*[\\w/=%-])?)",
-        "replace": "$1[⑂ $3#$4]($2)"
+        "replace": "$1[:icon[git-branch] $3#$4]($2)"
+      },
+      {
+        "fields": [
+          "progressState"
+        ],
+        "match": "^$",
+        "replace": "Todo",
+        "condition": "+PENDING"
+      },
+      {
+        "match": "^.*$",
+        "replace": "Done",
+        "fields": [
+          "progressState"
+        ],
+        "condition": "status:completed"
       },
       {
         "kind": "case",
@@ -48,7 +64,17 @@
           "progressState"
         ]
       }
-    ]
+    ],
+    "udaIcons": {
+      "details": "file-text",
+      "jira": "ticket",
+      "progressState": "square-kanban",
+      "remind_in": "alarm-clock",
+      "reviewed": "shield-check",
+      "todo": "list-todo",
+      "vcs": "folder-git",
+      "progress": "percent"
+    }
   },
   "boards": [
     {
