@@ -110,6 +110,7 @@ def jira-type-tag [type: string] {
 #   e.g. `jira tw pull FUL-3560 FUL-3569`, `jira tw pull -e FUL-12 -m`, `jira tw pull -s`
 # Each task gets: description = summary, `jira` UDA = key, `details` UDA = Jira description,
 # project = key prefix plus its epic's code (FUL, or FUL.WME: jira-tw-project), due = Jira due date,
+# progressState = the Kanban column for its Jira status (jira-tw-state: In Progress -> inprogress, ...),
 # and the tags +jira plus one for the issue type
 # (Bug -> +bugfix, Story/Feature Request -> +feature, Task -> +task, Epic -> +epic, Sub-task -> +subtask).
 # Only my issues and no epics, unless keys are given: someone else's issue or an epic comes in only by its key.
@@ -184,6 +185,7 @@ def "jira tw pull" [
                 $"+($type_tag)"
             ]
             | append (if $f.duedate? == null { [] } else { [$"due:($f.duedate)"] })
+            | append (jira-tw-state $f.status.name | if ($in | is-empty) { [] } else { [$"progressState:($in)"] })
             | append (if ($details | is-empty) { [] } else { [$"details:($details)"] })
 
             if $dry_run {
@@ -399,7 +401,8 @@ def 'fulbot today archive' [] {
 # with `jira tw pull`; a ticket that has a PR and no task is ignored.
 # After the table it asks before updating Taskwarrior: each planned task's due date becomes its PR date, a task with
 # work today is scheduled today with an annotation saying what (replacing the one from an earlier run), and a task
-# whose `vcs` misses a PR link Jira has gets it added. Then it asks before handing today's work to agents: one Claude
+# whose `vcs` misses a PR link Jira has gets it added, and a task in another Kanban column than its ticket's Jira status
+# is moved to that one (jira-tw-state; Jira is not touched). Then it asks before handing today's work to agents: one Claude
 # session (work setup) per repository the tickets are in (ticket-repos), the sidekick.nvim session <leader>aa toggles
 # there (sidekick-hand-off). A new session starts on its prompt; a running one gets it typed in but not sent.
 # Each run is recorded under FULBOT_TODAY_DIR, kept for this sprint and the last (`fulbot today archive`).
@@ -449,7 +452,7 @@ def 'fulbot today' [--yes(-y), --no-enrich(-N)] {
 
     # Hooks are off while reading so only real tasks are listed (as in `jira tw pull`).
     let read_tasks = {||
-        ^meghnaad export -f json -F uuid,jira,progress,vcs,annotations,status rc.hooks=off rc.verbose=nothing jira.any:
+        ^meghnaad export -f json -F uuid,jira,progress,progressState,vcs,annotations,status rc.hooks=off rc.verbose=nothing jira.any:
         | from json
         | where status not-in [deleted completed]
     }
@@ -468,6 +471,15 @@ def 'fulbot today' [--yes(-y), --no-enrich(-N)] {
         let add = $t.prs | where {|u| $u not-in $have }
         if ($add | is-empty) { null } else { {ticket: $t.key, uuid: $task.uuid, add: $add, vcs: ($have | append $add)} }
     } | compact
+
+    # A task in another Kanban column than its ticket's Jira status; a status off the board changes nothing.
+    let state_updates = $mine | each {|t|
+        let state = (jira-tw-state $t.status)
+        if $state == null { return null }
+        $tasks | where jira == $t.key | where {|k| ($k.progressState? | default "") != $state } | each {|k|
+            {ticket: $t.key, uuid: $k.uuid, from: ($k.progressState? | default "" | if ($in | is-empty) { "todo" } else { $in }), to: $state, status: $t.status}
+        }
+    } | compact | flatten
 
     let work = $sized | each {|t|
         let task = $tasks | where jira == $t.key | get -o 0
@@ -500,13 +512,15 @@ def 'fulbot today' [--yes(-y), --no-enrich(-N)] {
         fulbot-say $log $"Unsized, left out: ($unsized | each {|t| $'($t.key) [($t.points | default "no points")]' } | str join ', ')"
     }
     for v in $vcs_updates { fulbot-say $log $"($v.ticket): vcs is missing ($v.add | str join ', ')" }
+    for u in $state_updates { fulbot-say $log $"($u.ticket): task is in ($u.from), Jira is in ($u.status)" }
 
     let planned = $plan | where uuid != null
-    if ($planned | is-not-empty) or ($vcs_updates | is-not-empty) {
+    if ($planned | is-not-empty) or ($vcs_updates | is-not-empty) or ($state_updates | is-not-empty) {
         let question = [
             (if ($planned | is-empty) { null } else { $"set due dates for ($planned | length) task\(s\)" })
             (if ($vcs_updates | is-empty) { null } else { $"add PR links to ($vcs_updates | length)" })
-        ] | compact | str join " and "
+            (if ($state_updates | is-empty) { null } else { $"move ($state_updates | length) to their Jira column" })
+        ] | compact | str join ", "
         if (do $ask $"In Taskwarrior, ($question)?") {
             let tw = [rc.confirmation=no rc.verbose=nothing rc.bulk=0]
             let stamp = $today | format date "%Y-%m-%d"
@@ -519,6 +533,8 @@ def 'fulbot today' [--yes(-y), --no-enrich(-N)] {
             }
             # The links go one to a line; task keeps a value's newlines only when it is quoted inside the argument.
             for v in $vcs_updates { ^meghnaad ...$tw $v.uuid modify $"vcs:\"($v.vcs | str join "\n")\"" }
+            # Hooks off: Jira is already there, and the on-modify hook would move it again.
+            for u in $state_updates { ^meghnaad ...$tw rc.hooks=off $u.uuid modify $"progressState:($u.to)" }
             ^meghnaad sync o> /dev/null
             fulbot-say $log "Taskwarrior updated."
         }

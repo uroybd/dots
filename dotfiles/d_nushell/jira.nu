@@ -187,6 +187,31 @@ def ticket-repos [tickets: list<string>] {
     }
 }
 
+# The Kanban column (Taskwarrior progressState) for each open Jira status, by lowercase name; To do is an empty
+# progressState. The on-modify hook (d_task/hooks/on-modify.nu.2) maps the other way, done included; keep them in step.
+const JIRA_TW_STATES = {"to do": "", "in progress": "inprogress", "code review": "review", "product review": "product_review"}
+
+# The progressState for Jira status `status`, or null for one off the board (Done, or a status not in JIRA_TW_STATES).
+def jira-tw-state [status: string] {
+    $JIRA_TW_STATES | get -o ($status | str lowercase)
+}
+
+# Puts the open tasks for Jira issue `key` in the Kanban column Jira status `status` maps to (jira-tw-state). Hooks are
+# off, so the on-modify hook doesn't move the issue in Jira again.
+def jira-tw-set-state [key: string, status: string] {
+    let state = (jira-tw-state $status)
+    if $state == null { return }
+    let tw = [rc.hooks=off rc.verbose=nothing rc.confirmation=no rc.bulk=0]
+    let tasks = (
+        ^meghnaad export -f json -F uuid,progressState rc.hooks=off rc.verbose=nothing $"jira:($key)" status:pending
+        | from json
+        | where {|t| ($t.progressState? | default "") != $state }
+    )
+    if ($tasks | is-empty) { return }
+    for t in $tasks { ^meghnaad ...$tw $t.uuid modify $"progressState:($state)" o> /dev/null }
+    ^meghnaad sync o> /dev/null
+}
+
 # Moves the open tasks for Jira issue `key` to the project jira-tw-project gives it, e.g. after it joined an epic.
 def jira-tw-set-project [key: string] {
     let issue = jira-rest-search $"key = ($key)" "parent" | get -o 0
@@ -776,7 +801,8 @@ def jira-ticket-to-url [ticket: string] {
     return $"($env.JIRA_HOST)/browse/($ticket)"
 }
 
-# Moves the branch's ticket to Code Review; with -p also opens the PR with a TICKET: line on top.
+# Moves the branch's ticket to Code Review, and its task to the Review column; with -p also opens the PR with a
+# TICKET: line on top.
 # A PR body piped in goes right after the TICKET: line and the PR is created in one call
 # (`$body | nu -l --stdin -c '$in | jira issues branch review -p'`; nu only hands stdin to the script, hence `$in |`).
 # Without one the first commit's body is used.
@@ -788,6 +814,7 @@ def 'jira issues branch review' [--create-pr(-p)]: [nothing -> nothing, string -
     if ($current_branch | str starts-with "FUL-") {
         let ticket = (get-ticket-from-branch)
         ^jira issue move $ticket "Code Review"
+        jira-tw-set-state $ticket "Code Review"
         if $create_pr {
             let ticket_line = $"TICKET: (jira-ticket-to-url $ticket)"
             if $piped_body != "" {

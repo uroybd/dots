@@ -211,7 +211,7 @@
           "stacked": true,
           "title": "Overall",
           "type": "heatmap",
-          "w": 6,
+          "w": 8,
           "x": 0,
           "y": 0
         },
@@ -226,9 +226,9 @@
           },
           "title": "Overall Ratio",
           "type": "pie",
-          "w": 6,
-          "x": 0,
-          "y": 4
+          "w": 4,
+          "x": 8,
+          "y": 0
         },
         {
           "by": {
@@ -265,9 +265,9 @@
           "stacked": true,
           "title": "Reading",
           "type": "heatmap",
-          "w": 6,
-          "x": 6,
-          "y": 0
+          "w": 8,
+          "x": 0,
+          "y": 4
         },
         {
           "by": {
@@ -281,9 +281,64 @@
           },
           "title": "Reading Ratio",
           "type": "pie",
-          "w": 6,
-          "x": 6,
+          "w": 4,
+          "x": 8,
           "y": 4
+        },
+        {
+          "by": {
+            "time": {
+              "field": "due",
+              "range": "range",
+              "step": "week"
+            }
+          },
+          "filter": "+exercise",
+          "h": 4,
+          "id": "bar",
+          "measure": {
+            "fn": "count"
+          },
+          "rows": {
+            "time": {
+              "field": "due",
+              "part": "weekday"
+            }
+          },
+          "series": [
+            {
+              "color": "cyan",
+              "filter": "( outcome:success or outcome: )",
+              "label": "Success"
+            },
+            {
+              "color": "bright red",
+              "filter": "outcome:failed ",
+              "label": "Failed"
+            }
+          ],
+          "stacked": true,
+          "title": "Exercise",
+          "type": "heatmap",
+          "w": 8,
+          "x": 0,
+          "y": 8
+        },
+        {
+          "by": {
+            "field": "outcome"
+          },
+          "filter": "+exercise",
+          "h": 4,
+          "id": "pie-3",
+          "measure": {
+            "fn": "count"
+          },
+          "title": "Exercise Ratio",
+          "type": "pie",
+          "w": 4,
+          "x": 8,
+          "y": 8
         }
       ]
     },
@@ -455,17 +510,17 @@
   "kanban": {
     "columns": [
       {
-        "filter": "status:pending progressState:",
+        "filter": "+PENDING progressState:",
         "move": "pending",
         "name": "To do"
       },
       {
-        "filter": "status:pending progressState:inprogress",
+        "filter": "+PENDING progressState:inprogress",
         "move": "inprogress",
         "name": "In progress"
       },
       {
-        "filter": "status:pending progressState:review",
+        "filter": "+PENDING progressState:review",
         "move": "toreview",
         "name": "Review"
       },
@@ -486,7 +541,34 @@
       {
         "filter": "rc.report._kanban.sort=urgency-,project+/,end- project:FUL",
         "id": "fulflld",
-        "name": "FULFLLD"
+        "name": "FULFLLD",
+        "columns": [
+          {
+            "name": "To do",
+            "filter": "+PENDING progressState:",
+            "move": "pending"
+          },
+          {
+            "name": "In progress",
+            "filter": "+PENDING progressState:inprogress",
+            "move": "inprogress"
+          },
+          {
+            "name": "Review",
+            "filter": "+PENDING progressState:review",
+            "move": "toreview"
+          },
+          {
+            "name": "Product Review",
+            "filter": "+PENDING progressState:product_review",
+            "move": "toproductreview"
+          },
+          {
+            "name": "Done",
+            "filter": "status:completed",
+            "move": "done"
+          }
+        ]
       },
       {
         "filter": "rc.report._kanban.sort=urgency-,project+/,end- project:Meghnaad",
@@ -498,33 +580,39 @@
     "setup": "automatic",
     "uda": "progressState"
   },
+  "taskCommands": [
+    {
+      "command": "modify status:pending progressState:",
+      "icon": "circle-dashed",
+      "name": "pending"
+    },
+    {
+      "command": "modify status:pending progressState:inprogress",
+      "icon": "loader-circle",
+      "label": "In Progress",
+      "name": "inprogress"
+    },
+    {
+      "command": "modify status:pending progressState:review reviewed:",
+      "icon": "eye",
+      "label": "Review",
+      "name": "toreview"
+    },
+    {
+      "command": "done outcome:failed",
+      "icon": "circle-x",
+      "name": "fail"
+    },
+    {
+      "name": "toproductreview",
+      "command": "modify status:pending progressState:product_review",
+      "icon": "package-search",
+      "label": "Product Review"
+    }
+  ],
   "tui": {
     "nerdFont": true,
     "sync": "startAndClose"
   },
-  "version": 5,
-  "taskCommands": [
-    {
-      "name": "pending",
-      "command": "modify status:pending progressState:",
-      "icon": "circle-dashed"
-    },
-    {
-      "name": "inprogress",
-      "command": "modify status:pending progressState:inprogress",
-      "icon": "loader-circle",
-      "label": "In Progress"
-    },
-    {
-      "name": "toreview",
-      "command": "modify status:pending progressState:review reviewed:",
-      "icon": "eye",
-      "label": "Review"
-    },
-    {
-      "name": "fail",
-      "command": "done outcome:failed",
-      "icon": "circle-x"
-    }
-  ]
+  "version": 7
 }

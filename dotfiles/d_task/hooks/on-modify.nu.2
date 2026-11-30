@@ -2,10 +2,10 @@
 
 # Taskwarrior on-modify hook.
 # The .2 keeps it after the Lua hooks (on-modify.meghnaad): task runs a directory's hooks in alphabetical order.
-# When the status of a task linked to Jira (has the `jira` UDA) changes, move the
-# Jira issue to the matching state. Completing a task moves the issue to "Code Review"
-# and, if the current git branch is the issue's FUL- branch, opens a PR for it
-# (same flow as `jira issues branch review -p` in jira.nu).
+# When a task linked to Jira (has the `jira` UDA) moves to another Kanban column, move the
+# Jira issue to the matching state (JIRA_STATES). Moving a task to Review moves the issue to
+# "Code Review" and, if the current git branch is the issue's FUL- branch, opens a PR for it
+# (same flow as `jira issues branch review -p` in jira.nu). A task failed with `fail` leaves Jira alone.
 #
 # Taskwarrior runs hooks in the caller's working directory, so "current branch" is the
 # branch of the repo the `task` command was run from.
@@ -14,12 +14,24 @@
 # print the modified task as one line of JSON on stdout. Extra lines are shown as feedback.
 # This runs outside the interactive shell, so we call the `jira` CLI directly.
 
-# Jira state to move to, keyed by "<old status> -> <new status>".
-# Transitions not listed here are ignored.
-const TRANSITIONS = {
-    "pending -> completed": "Code Review"
-    "waiting -> completed": "Code Review"
-    "completed -> pending": "TO DO"
+# The Jira state for each Kanban column (column-state); keep in step with JIRA_TW_STATES in jira.nu, which maps
+# the other way.
+const JIRA_STATES = {
+    todo: "TO DO"
+    inprogress: "In Progress"
+    review: "Code Review"
+    product_review: "Product Review"
+    done: "Done"
+}
+
+# The Kanban column a task is in: its progressState while open (todo when unset), done when completed. Null for a
+# task failed with `fail`, or deleted, which have no Jira state.
+def column-state [task: record] {
+    match $task.status {
+        "pending" | "waiting" => ($task | get -o progressState | default "" | if ($in | is-empty) { "todo" } else { $in })
+        "completed" => (if ($task | get -o outcome) == "failed" { null } else { "done" })
+        _ => null
+    }
 }
 
 # Open a PR for `key` if the current branch is its FUL- branch. Returns feedback lines.
@@ -78,11 +90,11 @@ def main [...rest: string] {
         return
     }
 
-    let transition = $"($old.status) -> ($new.status)"
-    let state = $TRANSITIONS | get -o $transition
-    if $state == null {
+    let column = (column-state $new)
+    if $column == null or $column == (column-state $old) {
         return
     }
+    let state = $JIRA_STATES | get $column
 
     let res = ^jira issue move $key $state | complete
     if $res.exit_code == 0 {
@@ -92,7 +104,7 @@ def main [...rest: string] {
         print $"Jira move of ($key) to '($state)' failed: ($res.stderr | str trim)"
     }
 
-    if $new.status == "completed" {
+    if $column == "review" {
         try { create-pr $key } catch { |err| print $"PR step failed: ($err.msg)" }
     }
 }
