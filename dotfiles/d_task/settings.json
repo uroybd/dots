@@ -10,6 +10,15 @@
     },
     "transformations": [
       {
+        "match": ":obs\\[((?:[^\\]]*/)?([^\\]/]+?)(?:\\.md)?)\\]",
+        "replace": "[:icon[notebook] $2](<obsidian://open?vault=The%20Codex&file=$1>)",
+        "fields": [
+          "annotations",
+          "details",
+          "todo"
+        ]
+      },
+      {
         "condition": "project:FUL",
         "fields": [
           "jira",
@@ -28,7 +37,7 @@
           "todo"
         ],
         "match": "(^|[^(\\w/])(https?://github\\.com/[\\w.-]+/([\\w.-]+)/issues/(\\d+)(?:[/?#][\\w#/?=&%.-]*[\\w/=%-])?)",
-        "replace": "$1[◉ $3#$4]($2)"
+        "replace": "$1[:icon[git-branch] $3#$4]($2)"
       },
       {
         "fields": [
