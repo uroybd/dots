@@ -549,7 +549,7 @@
         "name": "To do"
       },
       {
-        "filter": "+PENDING progressState:inprogress",
+        "filter": "+PENDING progressState:in_progress",
         "move": "inprogress",
         "name": "In progress"
       },
@@ -584,7 +584,7 @@
           },
           {
             "name": "In progress",
-            "filter": "+PENDING progressState:inprogress",
+            "filter": "+PENDING progressState:in_progress",
             "move": "inprogress"
           },
           {
@@ -621,7 +621,7 @@
       "name": "pending"
     },
     {
-      "command": "modify status:pending progressState:inprogress",
+      "command": "modify status:pending progressState:in_progress",
       "icon": "loader-circle",
       "label": "In Progress",
       "name": "inprogress"
