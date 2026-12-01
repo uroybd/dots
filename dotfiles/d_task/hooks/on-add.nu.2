@@ -25,15 +25,8 @@ def main [...rest: string] {
     try {
         let me = ^jira me | str trim
         let body = $task | get -o details | default ""
-        let args = [
-            issue create
-            --raw --no-input
-            --assignee $me
-            -t Task
-            -s $task.description
-        ] | append (if ($body | is-empty) { [] } else { [-b $body] })
-
-        let key = ^jira ...$args | from json | get key
+        # The body goes in on stdin, even empty: jira-cli reads a piped stdin and would wait on an open one.
+        let key = $body | ^jira issue create --raw --no-input --assignee $me -t Task -s $task.description --template - | from json | get key
 
         print ($task | upsert jira $key | to json -r)
         print $"Created Jira issue ($key)"

@@ -61,9 +61,8 @@ def "jira tw import" [--epic(-e): string, ...filter: string] {
     let me = ^jira me | str trim
     let imported = $todo | each {|t|
             let body = $t | get -o details | default ""
-            let args = [issue create --raw --no-input --assignee $me -t Task -s $t.description]
-                | append (if ($body | is-empty) { [] } else { [-b $body] })
-            let res = ^jira ...$args | complete
+            # The body goes in on stdin, even empty: jira-cli reads a piped stdin and would wait on an open one.
+            let res = $body | ^jira issue create --raw --no-input --assignee $me -t Task -s $t.description --template - | complete
             if $res.exit_code != 0 {
                 print -e $"(ansi red_bold)Failed to create issue for '($t.description)':(ansi reset) ($res.stderr | str trim)"
                 return null

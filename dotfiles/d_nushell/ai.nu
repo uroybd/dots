@@ -14,6 +14,18 @@ def ai-setup-env [setup: string] {
     if $config_dir == null { {} } else { {CLAUDE_CONFIG_DIR: ($config_dir | path expand)} }
 }
 
+# Where the dots repository is checked out, for commands that run dotr in it.
+const DOTS_DIR = "~/Repos/Personal/dots"
+
+# Copies the Claude setups' deployed files back into the dots repository: the dotr `claude` profile, whose files live
+# in the d_claude submodule (the CLAUDE.md files, which are the global memory, and the skills). Keeps changes Claude
+# made to them. Nothing is committed or pushed: `dotcommit` does that.
+# Usage: ai backup [--dry-run]
+def 'ai backup' [--dry-run(-n)] {
+    cd ($DOTS_DIR | path expand)
+    if $dry_run { ^dotr update -P claude --dry-run } else { ^dotr update -P claude }
+}
+
 # Asks Claude once, without a session, and returns its answer: the text, or with --schema the structured output as
 # data (always that shape). Piped input is passed on stdin. Errors when there is no answer, with Claude's message.
 #   --setup     which Claude setup (AI_SETUPS) to run under; its CLAUDE.md, plugins and login apply

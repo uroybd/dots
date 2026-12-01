@@ -41,18 +41,22 @@ def dot-commit-push [message: string] {
     }
 }
 
-# Stage the main repository's changes and stop with an error if `dotr scan` finds a secret in them, or cannot finish.
+# Stage the main repository's changes, turn each secret's value `dotr scan --fix` can template back into its variable
+# tag (it prints each change and stages the fixed file again), and stop with an error if a secret is left that it
+# couldn't fix, or the scan cannot finish.
 # Submodule pointers stay unstaged: scan reads each staged path with `git show`, which fails on a submodule's entry.
 # The submodules' own files are not scanned: dotr only runs where config.toml is.
 def dot-scan-staged [] {
     git add --all
     git restore --staged ...($DOT_SUBMODULES | each {|sub| $"dotfiles/($sub)" })
-    try { dotr scan --staged } catch {
-        error make --unspanned {msg: "dotcommit stopped: `dotr scan --staged` found a secret or could not finish. Nothing was committed or pushed."}
+    try { dotr scan --staged --fix } catch {
+        error make --unspanned {
+            msg: "dotcommit stopped: `dotr scan --staged --fix` found a secret it could not template, or could not finish. Nothing was committed or pushed."
+        }
     }
 }
 
-# Scan the main repository for secrets, then commit with the arguments as the message in each submodule and push,
+# Scan the main repository for secrets (templating the ones it can), then commit with the arguments as the message in each submodule and push,
 # then do the same in the main repository
 def dotcommit [...msg] {
     let commit_message = $msg | str join " "

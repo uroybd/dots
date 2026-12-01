@@ -564,7 +564,7 @@ def jira-story-points-set [ticket: string, estimate: record, --yes(-y)] {
             return
         }
     }
-    ^jira issue edit $ticket --no-input --custom $"story-points=($estimate.points)" | ignore
+    "" | ^jira issue edit $ticket --no-input --custom $"story-points=($estimate.points)" | ignore
     let after = (jira-story-points $ticket)
     if $after != $estimate.points {
         error make {
