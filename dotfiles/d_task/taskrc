@@ -52,8 +52,8 @@ journal.time.start.annotation="Start Session"
 journal.time.stop.annotation="End Session"
 
 # Reports
-report.next.columns=id,jira,project,description,urgency,todo,progress,tags,due.countdown
-report.next.labels=ID,Jira,Project,Description,Urgency,TODO,Progress,Tags,Due
+report.next.columns=id,jira,project,description,urgency,todo,progressState,tags,due.countdown
+report.next.labels=ID,Jira,Project,Description,Urgency,TODO,State,Tags,Due
 
 
 # Report: Neovim
