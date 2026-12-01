@@ -11,7 +11,6 @@ const float GRID_STRENGTH_LIGHT = 0.07;
 const float BG_DISTANCE = 0.10;
 const float BG_TEXT_DISTANCE = 0.20;
 const float BLOOM_STRENGTH = 0.0;  // Glow around bright text (0.08 or so for a phosphor look; 0.0 keeps text crisp)
-const float VIGNETTE = 0.20;       // Corner darkening (0.0 to 1.0)
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 res = iResolution.xy;
@@ -47,10 +46,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float coverage = 1.0 - pow((CELL_SIZE - LINE_WIDTH) / CELL_SIZE, 2.0);
     float gridFactor = (1.0 - strength * onLine) / (1.0 - strength * coverage);
     col = min(col * mix(1.0, gridFactor, isBackground), vec3(1.0));
-
-    // 5. Corner vignette
-    vec2 centered = uv - 0.5;
-    col *= 1.0 - VIGNETTE * dot(centered, centered) * 2.0;
 
     fragColor = vec4(col, 1.0);
 }
