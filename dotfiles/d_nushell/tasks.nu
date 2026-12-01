@@ -108,7 +108,7 @@ def jira-type-tag [type: string] {
 #        jira tw pull [--dry-run] --sprint
 #   e.g. `jira tw pull FUL-3560 FUL-3569`, `jira tw pull -e FUL-12 -m`, `jira tw pull -s`
 # Each task gets: description = summary, `jira` UDA = key, `details` UDA = Jira description,
-# project = key prefix plus its epic's code (FUL, or FUL.WME: jira-tw-project), due = Jira due date,
+# project = key prefix plus its epic's code (FUL, or FUL.WME: jira-tw-project), due = the end of the Jira due date,
 # progressState = the Kanban column for its Jira status (jira-tw-state: In Progress -> inprogress, ...),
 # and the tags +jira plus one for the issue type
 # (Bug -> +bugfix, Story/Feature Request -> +feature, Task -> +task, Epic -> +epic, Sub-task -> +subtask).
@@ -183,7 +183,8 @@ def "jira tw pull" [
                 "+jira"
                 $"+($type_tag)"
             ]
-            | append (if $f.duedate? == null { [] } else { [$"due:($f.duedate)"] })
+            # A bare date is that day's midnight in Taskwarrior; the ticket is due by the end of the day.
+            | append (if $f.duedate? == null { [] } else { [$"due:($f.duedate)T23:59:59"] })
             | append (jira-tw-state $f.status.name | if ($in | is-empty) { [] } else { [$"progressState:($in)"] })
             | append (if ($details | is-empty) { [] } else { [$"details:($details)"] })
 
@@ -605,7 +606,8 @@ def sprint-schedule [work: list, days: list, today: datetime] {
             today: $action
             pr_date: ($pr_date | format date "%a %d %b")
             uuid: $w.uuid
-            due: ($pr_date | format date "%Y-%m-%d")
+            # The end of the PR date: a bare date is that day's midnight in Taskwarrior.
+            due: ($pr_date | format date "%Y-%m-%dT23:59:59")
         })
     }
     $plan
