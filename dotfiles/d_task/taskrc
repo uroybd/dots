@@ -94,6 +94,7 @@ urgency.user.project.FUL.coefficient=1.5
 urgency.user.project.J.coefficient=1.3
 urgency.user.project.Meghnaad.coefficient=1.2
 urgency.uda.progressState.review.coefficient=-4.5
+urgency.uda.progressState.product_review.coefficient=-4.5
 
 # Review
 uda.reviewed.type=date
