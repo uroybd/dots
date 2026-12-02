@@ -1,4 +1,5 @@
 // LCD pixel-grid under the text: thin dark lines on a fixed grid over the background only, so text stays crisp.
+// (graph.glsl is the graph-paper variant; swap it in for this file in config.)
 // Sizes are in device pixels (fragCoord), so on a Retina display 2 device pixels make one point.
 const float CELL_SIZE = 10.0;      // Grid pitch in device pixels (6.0 to 14.0; 10.0 is a 5pt grid on Retina)
 const float LINE_WIDTH = 1.0;      // Grid line thickness in device pixels
