@@ -44,7 +44,7 @@ uda.progress.default=0
 ## Kanban
 uda.progressState.type=string
 uda.progressState.label=Progress
-uda.progressState.values=inprogress,review,product_review
+uda.progressState.values=in_progress,review,product_review
 
 # Journaling
 journal.time=on

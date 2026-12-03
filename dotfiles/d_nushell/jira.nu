@@ -189,7 +189,7 @@ def ticket-repos [tickets: list<string>] {
 
 # The Kanban column (Taskwarrior progressState) for each open Jira status, by lowercase name; To do is an empty
 # progressState. The on-modify hook (d_task/hooks/on-modify.nu.2) maps the other way, done included; keep them in step.
-const JIRA_TW_STATES = {"to do": "", "in progress": "inprogress", "code review": "review", "product review": "product_review"}
+const JIRA_TW_STATES = {"to do": "", "in progress": "in_progress", "code review": "review", "product review": "product_review"}
 
 # The progressState for Jira status `status`, or null for one off the board (Done, or a status not in JIRA_TW_STATES).
 def jira-tw-state [status: string] {

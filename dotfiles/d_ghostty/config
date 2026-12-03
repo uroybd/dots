@@ -6,9 +6,9 @@ cursor-style = block
 cursor-style-blink = true
 theme = "dark:Kanso Mist,light:Kanso Pearl"
 adjust-cell-height = 24%
-custom-shader = "./boo-cursor.glsl"
+# custom-shader = "./boo-cursor.glsl"
 custom-shader = "./tft.glsl"
-custom-shader-animation = true
+# custom-shader-animation = true
 
 # Window Appearnce
 window-padding-x = 3

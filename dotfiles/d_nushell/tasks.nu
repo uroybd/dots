@@ -109,7 +109,7 @@ def jira-type-tag [type: string] {
 #   e.g. `jira tw pull FUL-3560 FUL-3569`, `jira tw pull -e FUL-12 -m`, `jira tw pull -s`
 # Each task gets: description = summary, `jira` UDA = key, `details` UDA = Jira description,
 # project = key prefix plus its epic's code (FUL, or FUL.WME: jira-tw-project), due = the end of the Jira due date,
-# progressState = the Kanban column for its Jira status (jira-tw-state: In Progress -> inprogress, ...),
+# progressState = the Kanban column for its Jira status (jira-tw-state: In Progress -> in_progress, ...),
 # and the tags +jira plus one for the issue type
 # (Bug -> +bugfix, Story/Feature Request -> +feature, Task -> +task, Epic -> +epic, Sub-task -> +subtask).
 # Only my issues and no epics, unless keys are given: someone else's issue or an epic comes in only by its key.
