@@ -332,6 +332,8 @@ def fulbot-agent-prompt [repo: string, rows: list, repos: record] {
     let lines = $rows | each {|r|
         let what = if $r.today == "finish + PR" {
             "finish it and open its PR today"
+        } else if $r.today == "finish + commit" {
+            $"finish it and commit it today; its PR is due ($r.pr_date), so leave the PR for then"
         } else {
             $"get it to about ($r.today | str replace 'reach ' '') today \(it is at ($r.done)\); its PR is due ($r.pr_date), so no PR yet"
         }
@@ -344,7 +346,7 @@ def fulbot-agent-prompt [repo: string, rows: list, repos: record] {
         ""
         ...$lines
         ""
-        "Work them one at a time in that order, through my usual ticket workflow. When you stop on a ticket that isn't finished, tick its task's todo checklist as far as you got, so tomorrow's plan sees its progress."
+        "Work them one at a time in that order, through my usual ticket workflow. When you stop on a ticket, tick its task's todo checklist as far as you got (all of it when finished), so tomorrow's plan sees its progress."
     ] | str join "\n"
 }
 
@@ -395,7 +397,8 @@ def 'fulbot today archive' [] {
 # (my-sprint-tickets). Those without a PR are sized from their Story Points (DAYS_PER_POINT) minus their task's
 # progress, and the total is spread evenly over the working days left (working-days, today included). In rank order,
 # each ticket's PR date is the day that even pace finishes it; today says whether to finish a ticket and open its PR,
-# or how far to get one that runs past today.
+# or how far to get one that runs past today. One due tomorrow that today gets to FINISH_TODAY_FROM% or more is
+# finished and committed today instead, its PR left for tomorrow.
 # Tickets without a description or Story Points can first be enriched in a `fulbot enrich` session (--no-enrich skips
 # that); ones still without points are listed as unsized and left out. A ticket to plan with no task yet is pulled in
 # with `jira tw pull`; a ticket that has a PR and no task is ignored.
@@ -577,9 +580,14 @@ def 'fulbot today' [--yes(-y), --no-enrich(-N)] {
     }
 }
 
+# How far today must get a ticket whose PR is due tomorrow for `fulbot today` to have it finished and committed today
+# instead, rather than leave a small remainder to finish tomorrow; its PR still opens tomorrow.
+const FINISH_TODAY_FROM = 75
+
 # `fulbot today`'s plan for `work` (rows of key, summary, points, progress, full_days, remaining, uuid, in rank order)
 # over the working `days` left: the total remaining work spread evenly over them, each ticket's PR date the day that
-# pace finishes it, and today's action. With no days left everything is due `today`.
+# pace finishes it, and today's action (finish + PR, finish + commit, reach N%, or none). With no days left everything
+# is due `today`.
 def sprint-schedule [work: list, days: list, today: datetime] {
     let pace = ($work | get -o remaining | append 0 | math sum) / ([($days | length) 1] | math max)
     mut plan = []
@@ -594,7 +602,7 @@ def sprint-schedule [work: list, days: list, today: datetime] {
             "finish + PR"
         } else if $start < $pace {
             let reach = $w.progress + ($pace - $start) / $w.full_days * 100 | math round
-            $"reach ($reach)%"
+            if $day_index == 1 and $reach >= $FINISH_TODAY_FROM { "finish + commit" } else { $"reach ($reach)%" }
         } else { "" }
         $plan = ($plan | append {
             ticket: $w.key
