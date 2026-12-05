@@ -1,10 +1,12 @@
 include ./unix.rc
-include ./theme.rc
 include ./sync.rc
 
+
+include ./theme.rc
 color=on
 
 weekstart=Monday
+calendar.holidays=full
 dateformat.report=D b y H:N
 dateformat.info=D b y H:N
 
@@ -12,10 +14,6 @@ dateformat.info=D b y H:N
 ## Jira
 uda.jira.type=string
 uda.jira.label=Jira
-
-## Reminder
-uda.remind_in.type=string
-uda.remind_in.label=Remind in
 
 ## Details
 uda.details.type=string
@@ -30,20 +28,23 @@ uda.outcome.values=success,failed
 uda.todo.type=string
 uda.todo.label=TODO
 
-
 ## VCS
 uda.vcs.type=string
 uda.vcs.label=VCS
+
+
+## Remind In
+uda.remind_in.type=string
+uda.remind_in.label=Remind in
 
 ## Progress
 uda.progress.type=numeric
 uda.progress.label=Progress
 uda.progress.default=0
 
-
 ## Kanban
 uda.progressState.type=string
-uda.progressState.label=Progress
+uda.progressState.label=State
 uda.progressState.values=in_progress,review,product_review
 
 # Journaling
@@ -51,38 +52,40 @@ journal.time=on
 journal.time.start.annotation="Start Session"
 journal.time.stop.annotation="End Session"
 
-# Reports
-report.next.columns=id,jira,project,description,urgency,todo,progressState,tags,due.countdown
-report.next.labels=ID,Jira,Project,Description,Urgency,TODO,State,Tags,Due
+# Reports: Overrides
+report.next.columns=id,jira,project,description.desc,urgency,progressState,tags,due.countdown
+report.next.labels=ID,Jira,Project,Description,Urgency,State,Tags,Due
+report.active.filter=(+PENDING -WAITING +ACTIVE) or progressState:in_progress
 
-
-# Report: Neovim
-report.neovim.description=Tasks
-report.neovim.columns=id,jira,urgency,due.countdown,project.indented,description
-report.neovim.labels=ID,Jira,U,Due,Project,Description
-report.neovim.sort=urgency-
-report.neovim.filter=+PENDING -WAITING
 
 # Report: Work
-report.work.columns=id,jira,vcs,project.indented,description,urgency,todo,progressState,tags,due.countdown
-report.work.labels=ID,Jira,VCS,Project,Description,Urgency,TODO,State,Tags,Due
+report.work.columns=id,jira,vcs,project.indented,description.desc,urgency,progressState,tags,due.countdown
+report.work.labels=ID,Jira,VCS,Project,Description,Urgency,State,Tags,Due
 report.work.sort=status-/,urgency-
 report.work.filter=project:FUL
 
 # Report: WorkMini
-report.workmini.columns=id,jira,progressState,project.indented,description
+report.workmini.columns=id,jira,progressState,project.indented,description.desc
 report.workmini.labels=ID,Jira,State,Project,Description
 report.work.sort=status-/,urgency-
 report.workmini.filter=project:FUL
 
+# Report: Neovim
+report.neovim.description=Tasks
+report.neovim.columns=id,jira,urgency,due.remaining,project.indented,description.desc
+report.neovim.labels=ID,Jira,U,Due,Project,Description
+report.neovim.sort=urgency-
+report.neovim.filter=+PENDING -WAITING
+
+
 # Report: Completed
-report.completed.columns=id,uuid.short,entry,end,outcome,entry.age,depends,priority,project,tags,recur.indicator,due,description
+report.completed.columns=id,uuid.short,entry,end,outcome,entry.age,depends,priority,project,tags,recur.indicator,due,description.desc
 report.completed.labels=ID,UUID,Created,Completed,Outcome,Age,Deps,P,Project,Tags,R,Due,Description
 report.completed.sort=project+/,outcome+,end+
 
 # Report: Kanban
 report._kanban.description=Open tasks and the ones finished lately, for Kanban
-report._kanban.columns=id,description,progress,todo,urgency,project,jira,vcs,tags,due.relative,scheduled.countdown
+report._kanban.columns=id,description.desc,progress,todo,urgency,project,jira,vcs,tags,due.relative,scheduled.countdown
 report._kanban.labels=ID,Description,Progress,TODO,U,Project,Jira,VCS,Tags,Due,Sch
 report._kanban.filter=( +PENDING or +COMPLETED )
 report._kanban.sort=end-,urgency-
@@ -112,4 +115,5 @@ context.this_week.read=+WEEK or (end.after:sow and end.before:eow) or (scheduled
 # Holidays
 include holidays/nager-BD.rc
 include holidays/en-US.rc
-calendar.holidays=full
+
+
