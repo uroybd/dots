@@ -346,7 +346,7 @@ def fulbot-agent-prompt [repo: string, rows: list, repos: record] {
         ""
         ...$lines
         ""
-        "Work them one at a time in that order, through my usual ticket workflow. When you stop on a ticket, tick its task's todo checklist as far as you got (all of it when finished), so tomorrow's plan sees its progress."
+        "Work them one at a time in that order, through my usual ticket workflow. When you stop on a ticket, tick the checklist in its task's agent_log as far as you got (all of it when finished), so tomorrow's plan sees its progress. Leave its todo alone: that one is mine."
     ] | str join "\n"
 }
 

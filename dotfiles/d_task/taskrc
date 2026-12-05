@@ -47,6 +47,10 @@ uda.progressState.type=string
 uda.progressState.label=State
 uda.progressState.values=in_progress,review,product_review
 
+## Agent Log
+uda.agent_log.type=string
+uda.agent_log.label=Agent Log
+
 # Journaling
 journal.time=on
 journal.time.start.annotation="Start Session"

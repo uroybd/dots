@@ -121,14 +121,17 @@ local function checklist_percent(text)
 	return hundredths / 100
 end
 
--- Sets progress from the todo checklist. A task with no todo (or one without checkboxes) is left to be set by hand.
+-- Sets progress from the todo checklist (the user's own), or when it has no checkboxes from the agent_log one (the
+-- agents'). A task with neither is left to be set by hand.
 local function progress_from_todo(task)
-	if is_unset(task.todo) then
-		return
-	end
-	local percent = checklist_percent(task.todo)
-	if percent ~= nil then
-		task.progress = percent
+	for _, key in ipairs({ "todo", "agent_log" }) do
+		if not is_unset(task[key]) then
+			local percent = checklist_percent(task[key])
+			if percent ~= nil then
+				task.progress = percent
+				return
+			end
+		end
 	end
 end
 
@@ -144,7 +147,7 @@ function on_add(task)
 end
 
 -- Done: progress is 100, and an outcome nobody gave is success (outcome:failed stays failed). Otherwise a changed todo
--- recounts progress.
+-- or agent_log recounts progress.
 function on_modify(old, new)
 	if new.status == "pending" and old.status ~= "pending" then
 		new.progressState = ""
@@ -157,7 +160,7 @@ function on_modify(old, new)
 			end
 			new.tags:remove("review")
 		end
-	elseif old.todo ~= new.todo then
+	elseif old.todo ~= new.todo or old.agent_log ~= new.agent_log then
 		progress_from_todo(new)
 	end
 end
