@@ -688,8 +688,10 @@ def jira-sprint-window [] {
 # summary.pullrequest.byInstanceType in /rest/dev-status/latest/issue/summary.
 const JIRA_GITHUB_APP = "oAuth-com.github.integration.production"
 
-# The full links of the PRs Jira's development panel shows for an issue (by its numeric id, not its key), in any state.
-def jira-linked-prs [issue_id: string] {
+# The full links of the PRs for issue `key` (`issue_id` its numeric id) that Jira's development panel shows, in any
+# state, keeping only the ones whose source branch or title names the key. Jira links a PR to every key in its commits,
+# so a branch built on another ticket's branch, or one with main merged in, would otherwise count as those tickets' PR.
+def jira-linked-prs [issue_id: string, key: string] {
     let auth = $"((jira me)):($env.JIRA_API_TOKEN)"
     let resp = (
         ^curl -s -u $auth $"($env.JIRA_HOST)/rest/dev-status/latest/issue/detail?issueId=($issue_id)&applicationType=($JIRA_GITHUB_APP)&dataType=pullrequest"
@@ -698,11 +700,17 @@ def jira-linked-prs [issue_id: string] {
     if ($resp | get -o detail) == null {
         error make {msg: $"Jira returned no PR details for issue ($issue_id): ($resp | to json -r)"}
     }
-    $resp.detail | each {|d| $d.pullRequests | get -o url } | flatten | uniq
+    let names_key = $"\(^|[^A-Za-z0-9])($key)\($|[^0-9])"
+    $resp.detail
+    | each {|d| $d.pullRequests }
+    | flatten
+    | where {|p| ($p.source?.branch? | default "") =~ $names_key or ($p.name? | default "") =~ $names_key }
+    | get -o url
+    | uniq
 }
 
 # My tickets in the active sprint that are not done, in rank order, as {key, summary, status, points, described, prs,
-# issue}: prs the full links of the PRs Jira links to it (jira-linked-prs), issue the REST search result.
+# issue}: prs the full links of its own PRs among those Jira links to it (jira-linked-prs), issue the REST search result.
 def my-sprint-tickets [] {
     jira-rest-search "sprint in openSprints() AND assignee = currentUser() AND statusCategory != Done AND issuetype != Epic ORDER BY Rank" "summary,status,description,parent,customfield_10035"
     | par-each --keep-order --threads 4 {|i|
@@ -712,7 +720,7 @@ def my-sprint-tickets [] {
             status: $i.fields.status.name
             points: (if $i.fields.customfield_10035? == null { null } else { $i.fields.customfield_10035 | into int })
             described: ($i.fields.description? | default "" | str trim | is-not-empty)
-            prs: (jira-linked-prs $i.id)
+            prs: (jira-linked-prs $i.id $i.key)
             issue: $i
         }
     }

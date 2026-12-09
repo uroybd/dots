@@ -393,8 +393,9 @@ def 'fulbot today archive' [] {
 }
 
 # Today's share of my sprint work, so every ticket's PR is open by one working day before the sprint ends without
-# all of them opening at once. It starts from Jira: my sprint tickets that are not done, and the PRs Jira links to each
-# (my-sprint-tickets). Those without a PR are sized from their Story Points (DAYS_PER_POINT) minus their task's
+# all of them opening at once. It starts from Jira: my sprint tickets that are not done, and each one's own PRs among
+# those Jira links to it (my-sprint-tickets). Those without a PR and not yet in review (a ticket whose work went into
+# another ticket's PR) are sized from their Story Points (DAYS_PER_POINT) minus their task's
 # progress, and the total is spread evenly over the working days left (working-days, today included). In rank order,
 # each ticket's PR date is the day that even pace finishes it; today says whether to finish a ticket and open its PR,
 # or how far to get one that runs past today. One due tomorrow that today gets to FINISH_TODAY_FROM% or more is
@@ -435,7 +436,9 @@ def 'fulbot today' [--yes(-y), --no-enrich(-N)] {
 
     let mine = (my-sprint-tickets)
     let with_pr = $mine | where {|t| $t.prs | is-not-empty }
-    mut open = ($mine | where {|t| $t.prs | is-empty })
+    # A ticket already in review needs no work planned, even when its work went into another ticket's PR.
+    let to_plan = {|tickets| $tickets | where {|t| ($t.prs | is-empty) and (jira-tw-state $t.status) not-in [review product_review] } }
+    mut open = (do $to_plan $mine)
 
     let thin = $open | where {|t| $t.points == null or not $t.described }
     if (not $no_enrich) and ($thin | is-not-empty) {
@@ -446,7 +449,7 @@ def 'fulbot today' [--yes(-y), --no-enrich(-N)] {
             fulbot-say $log $"Enrich session ($session_id) started."
             fulbot enrich --session-id $session_id ...($thin | get key)
             fulbot-say $log "Enrich session ended."
-            $open = (my-sprint-tickets | where {|t| $t.prs | is-empty })
+            $open = (do $to_plan (my-sprint-tickets))
         }
     }
 

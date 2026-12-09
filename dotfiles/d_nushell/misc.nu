@@ -125,3 +125,36 @@ def --env --wrapped "bw logout" [...args] {
     ^bw logout ...$args
     if ($args | is-empty) { hide-env -i BW_SESSION }
 }
+
+# Converts WebM videos to MP4 for editing in DaVinci Resolve, which can't read VP8/VP9/AV1 video or Opus audio.
+# Resolution is kept as it is. Video becomes H.264 at a visually lossless quality (--crf, lower is better and larger),
+# 8-bit 4:2:0 so Resolve decodes it, at a constant frame rate: WebM screen and browser recordings are often variable,
+# which Resolve drifts out of sync on. The rate is the source's own, or its average rounded when the stated one is a
+# timebase like 1000. Audio becomes 256k AAC at 48 kHz. Each output goes next to its input with an .mp4 extension and
+# is not overwritten unless --force.
+# Usage: webm2mp4 clip.webm
+#        webm2mp4 *.webm --crf 12 --force
+#        ls *.webm | get name | webm2mp4
+def webm2mp4 [...files: path, --crf: int = 14, --force(-f)] {
+    let piped = $in
+    let files = $files | append ($piped | default [])
+    if ($files | is-empty) { error make {msg: "Give one or more .webm files, as arguments or piped in."} }
+    for file in $files {
+        let out = $file | path parse | update extension mp4 | path join
+        if ($out | path exists) and not $force {
+            print -e $"Skipping ($file): ($out) exists \(--force overwrites it\)."
+            continue
+        }
+        let stream = (
+            ^ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate,avg_frame_rate -of json $file
+            | from json | get streams.0
+        )
+        let ratio = {|r| $r | split row "/" | into float | if ($in | length) == 2 and $in.1 != 0 { $in.0 / $in.1 } else { $in.0 } }
+        let stated = do $ratio $stream.r_frame_rate
+        let fps = if $stated > 0 and $stated <= 120 { $stream.r_frame_rate } else { do $ratio $stream.avg_frame_rate | math round | into string }
+        print $"($file) -> ($out) \(($fps) fps\)"
+        (^ffmpeg -hide_banner -loglevel error -stats (if $force { "-y" } else { "-n" }) -i $file
+            -map 0:v:0 -map 0:a? -c:v libx264 -preset slow -crf $crf -pix_fmt yuv420p -fps_mode cfr -r $fps
+            -c:a aac -b:a 256k -ar 48000 -movflags +faststart $out)
+    }
+}
