@@ -112,7 +112,8 @@ const FULFLLD_REPO_ROOTS = ["~/Repos/Fulflld/fulflld-bunker" "~/Repos/Fulflld"]
 
 # My fulflld clones as [{name, path}], name being the GitHub repository: each git repository directly in a
 # FULFLLD_REPO_ROOTS folder (a folder of another repository is skipped) whose origin is in the fulflld organisation,
-# one clone per repository.
+# one clone per repository. A parent repository (one with .gitmodules, like fulflld-bunker) is left out: work goes in
+# its submodules, never in it.
 def fulflld-repos [] {
     $FULFLLD_REPO_ROOTS
     | each {|root| ls ($root | path expand) | where type == dir | get name }
@@ -120,6 +121,7 @@ def fulflld-repos [] {
     | par-each --keep-order {|d|
         let top = ^git -C $d rev-parse --show-toplevel | complete
         if $top.exit_code != 0 or ($top.stdout | str trim) != $d { return null }
+        if ($d | path join ".gitmodules" | path exists) { return null }
         let url = ^git -C $d remote get-url origin | complete | get stdout | str trim
         let found = $url | parse -r 'github\.com[:/]fulflld/(?<name>[^/]+?)(?:\.git)?$'
         if ($found | is-empty) { null } else { {name: $found.0.name, path: $d} }
@@ -137,14 +139,18 @@ const TICKET_REPOS_HEADER = "# The fulflld repositories each Jira ticket's work 
 "
 
 # The repositories each of `tickets` is worked in, as {KEY: [names]}: from TICKET_REPOS_FILE, and for tickets not there
-# from one Claude call (work setup) over their text and the start of each repository's README, saved there for next
-# time. A ticket the answer misses gets [] and a warning on stderr.
+# (or there with a repository fulflld-repos doesn't offer, such as a parent repository) from one Claude call (work
+# setup) over their text and the start of each repository's README, saved there for next time. A ticket the answer
+# misses gets [] and a warning on stderr.
 def ticket-repos [tickets: list<string>] {
     if not ($TICKET_REPOS_FILE | path exists) { $TICKET_REPOS_HEADER | save $TICKET_REPOS_FILE }
     mut known = (open --raw $TICKET_REPOS_FILE | from toml)
-    let todo = $tickets | where {|t| ($known | get -o $t) == null }
+    let repos = (fulflld-repos)
+    let todo = $tickets | where {|t|
+        let have = $known | get -o $t
+        $have == null or ($have | any {|r| $r not-in ($repos | get name) })
+    }
     if ($todo | is-not-empty) {
-        let repos = (fulflld-repos)
         let about = $repos | each {|r|
             let readme = $r.path | path join "README.md"
             let head = if ($readme | path exists) { open --raw $readme | lines | first 15 | str join "\n" } else { "(no README)" }
@@ -726,14 +732,22 @@ def my-sprint-tickets [] {
     }
 }
 
-# Asks a yes/no question on stderr; true for y or yes. With `yes`, true without asking. No terminal counts as no.
+# Asks a yes/no question on stderr; true for y or yes. With `yes`, true without asking. No terminal counts as no. When
+# reading the answer fails on a terminal, it says why and asks once more; a second failure counts as no.
 def fulbot-confirm [question: string, yes: bool] {
     if $yes { return true }
-    let answer = (try { input $"($question) [y/N] " } catch {
+    if not (is-terminal --stdin) {
         print -e "[WARN] No terminal to ask on; pass --yes to go ahead without asking."
-        "n"
+        return false
+    }
+    let answer = (try { input $"($question) [y/N] " } catch {|e|
+        print -e $"\n[WARN] Couldn't read the answer \(($e.msg)\); asking again."
+        try { input $"($question) [y/N] " } catch {|e2|
+            print -e $"\n[WARN] Couldn't read the answer \(($e2.msg)\); taking it as no."
+            "n"
+        }
     })
-    ($answer | str lowercase) in [y yes]
+    ($answer | str lowercase | str trim) in [y yes]
 }
 
 def 'jira sprint current' [] {

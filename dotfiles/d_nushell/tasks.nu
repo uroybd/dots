@@ -326,28 +326,30 @@ def sidekick-hand-off [cwd: string, prompt: string] {
     {session: $name, started: true, session_id: $session_id}
 }
 
-# The prompt for the agent doing today's share of `rows` (plan rows from sprint-schedule with work today, in rank
-# order) in repository `repo`. `repos` maps each ticket to all its repositories, to say which have separate sessions.
-def fulbot-agent-prompt [repo: string, rows: list, repos: record] {
-    let lines = $rows | each {|r|
-        let what = if $r.today == "finish + PR" {
-            "finish it and open its PR today"
-        } else if $r.today == "finish + commit" {
-            $"finish it and commit it today; its PR is due ($r.pr_date), so leave the PR for then"
-        } else {
-            $"get it to about ($r.today | str replace 'reach ' '') today \(it is at ($r.done)\); its PR is due ($r.pr_date), so no PR yet"
-        }
-        let others = $repos | get $r.ticket | where {|x| $x != $repo }
-        let also = if ($others | is-empty) { "" } else { $" Its ($others | str join ', ') work has its own session." }
-        $"- ($r.ticket) \"($r.title)\": ($what).($also)"
+# The prompt for the agent doing today's share of ticket `row` (a plan row from sprint-schedule with work today) in
+# repository `repo`. `repos` maps each ticket to all its repositories, to say which have separate sessions.
+def fulbot-agent-prompt [repo: string, row: record, repos: record] {
+    let what = if $row.today == "finish + PR" {
+        "finish it and open its PR today"
+    } else if $row.today == "finish + commit" {
+        $"finish it and commit it today; its PR is due ($row.pr_date), so leave the PR for then"
+    } else {
+        $"get it to about ($row.today | str replace 'reach ' '') today \(it is at ($row.done)\); its PR is due ($row.pr_date), so no PR yet"
     }
+    let others = $repos | get $row.ticket | where {|x| $x != $repo }
+    let also = if ($others | is-empty) { "" } else { $" Its ($others | str join ', ') work has its own session." }
     [
-        $"Today's share of my sprint work in ($repo), from `fulbot today`, in order:"
+        $"Today's next ticket in ($repo), from `fulbot today`: ($row.ticket) \"($row.title)\". ($what | str capitalize).($also)"
         ""
-        ...$lines
-        ""
-        "Work them one at a time in that order, through my usual ticket workflow. When you stop on a ticket, tick the checklist in its task's agent_log as far as you got (all of it when finished), so tomorrow's plan sees its progress. Leave its todo alone: that one is mine."
+        "Work it through my usual ticket workflow. When you stop, tick the checklist in its task's agent_log as far as you got (all of it when finished), so the next plan sees its progress. Leave its todo alone: that one is mine."
     ] | str join "\n"
+}
+
+# The day's hand-offs file in sprint folder `sprint_dir`: one record per ticket handed to a repository's agent that day
+# ({ticket, title, repo, today, pr_date, session, at}), so a later run the same day hands each repository its next
+# ticket instead of the same one again.
+def fulbot-handed-file [sprint_dir: string, day: datetime] {
+    $sprint_dir | path join $"handed-($day | format date '%Y-%m-%d').json"
 }
 
 # Where `fulbot today` keeps its record: a folder per sprint (by id, with sprint.json), and in it one per run, named by
@@ -408,7 +410,9 @@ def 'fulbot today archive' [] {
 # whose `vcs` misses a PR link Jira has gets it added, and a task in another Kanban column than its ticket's Jira status
 # is moved to that one (jira-tw-state; Jira is not touched). Then it asks before handing today's work to agents: one Claude
 # session (work setup) per repository the tickets are in (ticket-repos), the sidekick.nvim session <leader>aa toggles
-# there (sidekick-hand-off). A new session starts on its prompt; a running one gets it typed in but not sent.
+# there (sidekick-hand-off), each given only the first ticket in rank order it was not already handed today
+# (fulbot-handed-file); run it again for the next one. A new session starts on its prompt; a running one gets it typed
+# in but not sent.
 # Each run is recorded under FULBOT_TODAY_DIR, kept for this sprint and the last (`fulbot today archive`).
 # --yes answers every question yes.
 # Usage: fulbot today [--yes] [--no-enrich]
@@ -550,17 +554,27 @@ def 'fulbot today' [--yes(-y), --no-enrich(-N)] {
     if ($doing | is-empty) { return }
     let repos = (ticket-repos ($doing | get ticket))
     let clones = (fulflld-repos)
+    let handed_file = (fulbot-handed-file $sprint_dir $today)
+    let handed = if ($handed_file | path exists) { ^cat $handed_file | from json } else { [] }
     let handoffs = $repos | values | flatten | uniq | each {|repo|
         let path = $clones | where name == $repo | get -o 0.path
         if $path == null {
             fulbot-say -e $log $"[WARN] No clone of ($repo) under ($FULFLLD_REPO_ROOTS | str join ' or '); its tickets get no agent."
             return null
         }
-        let rows = $doing | where {|r| $repo in ($repos | get $r.ticket) }
-        {repo: $repo, path: $path, rows: $rows, prompt: (fulbot-agent-prompt $repo $rows $repos)}
+        let earlier = $handed | where repo == $repo | get ticket
+        let row = $doing | where {|r| $repo in ($repos | get $r.ticket) and $r.ticket not-in $earlier } | get -o 0
+        if $row == null {
+            fulbot-say $log $"($repo): every ticket for today was already handed over \(($earlier | str join ', ')\)."
+            return null
+        }
+        {repo: $repo, path: $path, row: $row, earlier: $earlier, prompt: (fulbot-agent-prompt $repo $row $repos)}
     } | compact
     if ($handoffs | is-empty) { return }
-    for h in $handoffs { fulbot-say $log $"($h.repo): ($h.rows | get ticket | str join ', ')" }
+    for h in $handoffs {
+        let before = if ($h.earlier | is-empty) { "" } else { $" \(handed earlier today: ($h.earlier | str join ', ')\)" }
+        fulbot-say $log $"($h.repo): ($h.row.ticket), ($h.row.today)($before)"
+    }
     if not (do $ask $"Hand today's work to agents in ($handoffs | length) repositor(if ($handoffs | length) == 1 { 'y' } else { 'ies' })?") { return }
     for h in $handoffs {
         let got = (sidekick-hand-off $h.path $h.prompt)
@@ -571,14 +585,24 @@ def 'fulbot today' [--yes(-y), --no-enrich(-N)] {
             session: $got.session
             started: $got.started
             session_id: $got.session_id
-            tickets: ($h.rows | get ticket)
+            tickets: [$h.row.ticket]
             prompt: $h.prompt
             at: (date now)
         }
+        let now_handed = if ($handed_file | path exists) { ^cat $handed_file | from json } else { [] }
+        $now_handed | append {
+            ticket: $h.row.ticket
+            title: $h.row.title
+            repo: $h.repo
+            today: $h.row.today
+            pr_date: $h.row.pr_date
+            session: $got.session
+            at: (date now)
+        } | to json | save -f $handed_file
         if $got.started {
-            fulbot-say $log $"($h.repo): started agent session '($got.session)'; <leader>aa in ($h.path) opens it."
+            fulbot-say $log $"($h.repo): started agent session '($got.session)' on ($h.row.ticket); <leader>aa in ($h.path) opens it."
         } else {
-            fulbot-say -e $log $"[WARN] ($h.repo): typed today's prompt into the running session '($got.session)' without sending it; read it and submit it there yourself."
+            fulbot-say -e $log $"[WARN] ($h.repo): typed ($h.row.ticket)'s prompt into the running session '($got.session)' without sending it; read it and submit it there yourself."
         }
     }
 }
