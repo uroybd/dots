@@ -110,3 +110,14 @@ def 'ai session' [
         ^claude ...$args
     }
 }
+
+# Starts a work-setup Claude session (as claude_f does) in the current directory, with the arguments as its prompt, no
+# quotes needed. Words starting with - are part of the prompt too. Without a prompt, it lists the fulbot commands.
+# A prompt starting with a fulbot command's name (`fulbot today ...`) runs that command instead; and Nushell still reads
+# quotes (the one in don't too), parentheses, $, | and ; itself and drops everything from a word starting with #, so
+# quote a prompt that has them.
+# Usage: fulbot fix the flaky login test and open a PR
+def --wrapped fulbot [...prompt: string] {
+    if ($prompt | is-empty) { return (help fulbot) }
+    ai session ($prompt | str join " ") --setup fulflld
+}
