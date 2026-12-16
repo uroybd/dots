@@ -158,6 +158,11 @@ pre_actions = [
 ]
 post_actions = ["./dotfiles/d_claude/setup_plugins.sh personal"]
 
+[packages.d_claude_fulflld_delegate_work]
+src = "dotfiles/d_claude/skills/fulflld/delegate-work"
+dest = "~/.claude-fulflld/skills/delegate-work"
+dependencies = []
+
 [packages.d_claude_fulflld_jira_ticktify]
 src = "dotfiles/d_claude/skills/fulflld/jira-ticktify"
 dest = "~/.claude-fulflld/skills/jira-ticktify"
@@ -223,6 +228,7 @@ dependencies = [
     "d_claude_fulflld_jira_story_points",
     "d_claude_fulflld_jira_enrich",
     "d_claude_fulflld_jira_ticktify",
+    "d_claude_fulflld_delegate_work",
     "d_claude_fulflld_go_code_smell",
     "d_claude_fulflld_confluence_docs",
     "d_claude_fulflld_session_color",
