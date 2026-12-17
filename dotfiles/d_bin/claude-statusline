@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Claude Code's status line, for every Claude setup: the path and git branch on the left, plan usage on the right as
+# <5-hour>/<weekly>/<monthly>. Claude Code runs it with the session's JSON on stdin and the terminal width in COLUMNS.
+# Each setup's settings.json (not tracked here) points at it:
+#   "statusLine": {"type": "command", "command": "bash \"$HOME/bin/claude-statusline\""}
+
+# Longest branch name shown, the … included: two thirds of the 50 characters ticket branches are cut to.
+BRANCH_MAX=33
+# Nerd Font gauge (nf-fa-tachometer, U+F0E4) in front of the usage, as UTF-8 bytes: macOS's bash has no \u escapes.
+USAGE_ICON=$'\xef\x83\xa4'
+# Columns Claude Code keeps for its own spacing around the status line.
+MARGIN=4
+
+# Count characters, not bytes, whatever locale the session was started with.
+export LC_ALL=en_US.UTF-8
+
+input=$(cat)
+dir=$(jq -r '.workspace.current_dir // empty' <<<"$input")
+[ -n "$dir" ] && cd "$dir" 2>/dev/null
+
+prmt() { "$HOME/.cargo/bin/prmt" --shell none --code 0 "$1"; }
+path=$(prmt '{path:cyan.bold:i}')
+git=$(prmt '{git:purple.bold:f:  :}')
+
+branch=$(git branch --show-current 2>/dev/null)
+if [ "${#branch}" -gt "$BRANCH_MAX" ]; then
+  git=${git/"$branch"/"${branch:0:BRANCH_MAX-1}…"}
+fi
+
+# A window Claude Code leaves out shows as –. Monthly exists only where a monthly spend limit is set, so without one it
+# is dropped, and so is the whole part before the session's first reply, when no usage is known.
+usage=$(jq -r '
+  def pct: if . == null then "–" else "\(round)%" end;
+  (.rate_limits // {}) as $r
+  | ($r.spend_limit | if .period? == "monthly" then .used_percentage else null end) as $month
+  | [$r.five_hour.used_percentage, $r.seven_day.used_percentage] as $windows
+  | if ($windows + [$month] | all(. == null)) then ""
+    else ($windows | map(pct)) + (if $month == null then [] else [$month | pct] end) | join("/")
+    end' <<<"$input")
+
+[ -n "$usage" ] && usage="$USAGE_ICON $usage"
+
+left="$path$git"
+if [ -z "$usage" ]; then
+  printf '%s\n' "$left"
+  exit 0
+fi
+
+plain=$(sed $'s/\033\\[[0-9;]*m//g' <<<"$left")
+gap=$((${COLUMNS:-80} - MARGIN - ${#plain} - ${#usage}))
+[ "$gap" -lt 2 ] && gap=2
+printf '%s%*s\033[2m%s\033[0m\n' "$left" "$gap" '' "$usage"
