@@ -18,7 +18,8 @@ dir=$(jq -r '.workspace.current_dir // empty' <<<"$input")
 
 prmt() { "$HOME/.cargo/bin/prmt" --shell none --code 0 "$1"; }
 path=$(prmt '{path:cyan.bold:i}')
-git=$(prmt '{git:purple.bold:f:  :}')
+# The branch icon (nf-oct-git_branch, U+F418) as UTF-8 bytes, so that no editor or copy can drop it unseen.
+git=$(prmt $'{git:purple.bold:f: \xef\x90\x98 :}')
 
 branch=$(git branch --show-current 2>/dev/null)
 if [ "${#branch}" -gt "$BRANCH_MAX" ]; then
