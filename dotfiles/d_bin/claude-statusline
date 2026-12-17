@@ -6,8 +6,6 @@
 
 # Longest branch name shown, the … included: two thirds of the 50 characters ticket branches are cut to.
 BRANCH_MAX=33
-# Nerd Font gauge (nf-fa-tachometer, U+F0E4) in front of the usage, as UTF-8 bytes: macOS's bash has no \u escapes.
-USAGE_ICON=$'\xef\x83\xa4'
 # Columns Claude Code keeps for its own spacing around the status line.
 MARGIN=4
 
@@ -29,16 +27,21 @@ fi
 
 # A window Claude Code leaves out shows as –. Monthly exists only where a monthly spend limit is set, so without one it
 # is dropped, and so is the whole part before the session's first reply, when no usage is known.
-usage=$(jq -r '
+# The icon in front is a Nerd Font gauge that fills with the 5-hour usage, a quarter at a time: nf-md-gauge_empty
+# (U+F0873), _low (U+F0875), nf-md-gauge (U+F029A) and _full (U+F0874), as the surrogate pairs jq's escapes need.
+# jq prints the color code first: green (32) for the first two gauges, yellow (33) for the third, red (31) when full.
+read -r color usage < <(jq -r '
   def pct: if . == null then "–" else "\(round)%" end;
+  def gauge: (. // 0) as $used
+    | if $used < 25 then "32 \udb82\udc73" elif $used < 50 then "32 \udb82\udc75"
+      elif $used < 75 then "33 \udb80\ude9a" else "31 \udb82\udc74" end;
   (.rate_limits // {}) as $r
   | ($r.spend_limit | if .period? == "monthly" then .used_percentage else null end) as $month
   | [$r.five_hour.used_percentage, $r.seven_day.used_percentage] as $windows
   | if ($windows + [$month] | all(. == null)) then ""
-    else ($windows | map(pct)) + (if $month == null then [] else [$month | pct] end) | join("/")
+    else ($windows[0] | gauge) + " "
+      + (($windows | map(pct)) + (if $month == null then [] else [$month | pct] end) | join("/"))
     end' <<<"$input")
-
-[ -n "$usage" ] && usage="$USAGE_ICON $usage"
 
 left="$path$git"
 if [ -z "$usage" ]; then
@@ -49,4 +52,4 @@ fi
 plain=$(sed $'s/\033\\[[0-9;]*m//g' <<<"$left")
 gap=$((${COLUMNS:-80} - MARGIN - ${#plain} - ${#usage}))
 [ "$gap" -lt 2 ] && gap=2
-printf '%s%*s\033[2m%s\033[0m\n' "$left" "$gap" '' "$usage"
+printf '%s%*s\033[%sm%s\033[0m\n' "$left" "$gap" '' "$color" "$usage"
